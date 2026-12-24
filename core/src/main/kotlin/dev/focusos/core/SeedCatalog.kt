@@ -50,6 +50,9 @@ object SeedCatalog {
         "com.sec.android.app.popupcalculator" to ESS, "com.samsung.android.calendar" to ESS,
         "com.sec.android.app.myfiles" to ESS, "com.sec.android.gallery3d" to ESS,
         "com.samsung.android.app.reminder" to ESS,
+        // Google and AOSP equivalents of the Samsung basics
+        "com.google.android.calendar" to ESS, "com.google.android.deskclock" to ESS, "com.google.android.calculator" to ESS,
+        "com.google.android.GoogleCamera" to ESS, "com.android.camera2" to ESS,
         // Settings: essential in Standard, locked by the policy engine in Maximum.
         "com.android.settings" to ESS,
         // WhatsApp: mandatory unrestricted exception in Study Mode; optional Normal limit still honoured.

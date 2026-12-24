@@ -53,7 +53,7 @@ fun AppsScreen(vm: FocusViewModel, open: (String) -> Unit) {
             item {
                 PageTitle("Apps")
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().testTag("app_search"), singleLine = true, label = { Text("Search apps") })
-                Choice(filters, filter, { it }, tag = "filter") { filter = it }
+                Choice(filters, filter, { it }, tag = "filter", singleRow = true) { filter = it }
                 Note("Unknown apps are allowed in Normal Mode and blocked in Study and Maximum until you review them. " +
                     "${apps.count { !it.classified }} waiting.")
                 TextButton(onClick = { adding = true }, contentPadding = PaddingValues(0.dp)) { Text("Add a custom category") }

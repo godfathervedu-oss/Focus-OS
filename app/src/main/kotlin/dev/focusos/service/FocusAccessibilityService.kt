@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -16,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import dev.focusos.FocusApp
+import dev.focusos.R
 import dev.focusos.config.AiCatalog
 import dev.focusos.core.GuardType
 import dev.focusos.engine.Notifier
@@ -199,10 +201,15 @@ class BlockOverlay(private val ctx: Context) {
         dismiss()
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#F2101216")); setPadding(72, 72, 72, 72)
-            addView(TextView(ctx).apply { text = title; textSize = 28f; setTextColor(Color.WHITE); gravity = Gravity.CENTER })
-            addView(TextView(ctx).apply { text = body; textSize = 17f; setTextColor(Color.parseColor("#B8BEC8")); gravity = Gravity.CENTER; setPadding(0, 32, 0, 48) })
-            addView(Button(ctx).apply { text = "OK"; setOnClickListener { dismiss() } })
+            setBackgroundColor(Color.BLACK); setPadding(72, 72, 72, 72)
+            addView(TextView(ctx).apply { text = title; textSize = 28f; typeface = ctx.resources.getFont(R.font.plex_semibold); setTextColor(Color.WHITE); gravity = Gravity.CENTER })
+            addView(TextView(ctx).apply { text = body; textSize = 16f; typeface = ctx.resources.getFont(R.font.plex_regular); setTextColor(Color.parseColor("#9C9C9C")); gravity = Gravity.CENTER; setPadding(0, 32, 0, 48) })
+            addView(Button(ctx).apply {
+                text = "OK"; isAllCaps = false; textSize = 16f; typeface = ctx.resources.getFont(R.font.plex_medium)
+                setTextColor(Color.BLACK); stateListAnimator = null; minWidth = 400
+                background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = 32f }
+                setOnClickListener { dismiss() }
+            })
         }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,

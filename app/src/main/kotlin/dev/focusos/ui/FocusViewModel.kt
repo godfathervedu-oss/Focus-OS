@@ -157,14 +157,15 @@ class FocusViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { val (r, code) = adminRepo.create(pin, confirm); onResult(if (r == AuthResult.Ok) null else authMessage(r), code) }
     }
     private fun pinOp(success: String, onResult: (Boolean) -> Unit, op: suspend () -> AuthResult) {
-        if (refuseIfLocked()) return
         viewModelScope.launch { val r = op(); if (r == AuthResult.Ok) { lockAdmin(); say(success) } else say(authMessage(r)); onResult(r == AuthResult.Ok) }
     }
     fun changePin(current: String, pin: String, confirm: String, onResult: (Boolean) -> Unit) =
         pinOp("PIN changed.", onResult) { adminRepo.change(current, pin, confirm) }
     fun recoverPin(code: String, pin: String, confirm: String, onResult: (Boolean) -> Unit) =
         pinOp("PIN reset with the recovery code.", onResult) { adminRepo.recover(code, pin, confirm) }
-    fun removePin(current: String, onResult: (Boolean) -> Unit) = pinOp("PIN removed.", onResult) { adminRepo.remove(current) }
+    fun removePin(current: String, onResult: (Boolean) -> Unit) {
+        if (!refuseIfLocked()) pinOp("PIN removed.", onResult) { adminRepo.remove(current) }
+    }
 
     // ---------- preferences ----------
     /** Every preference edit goes through here: giving more freedom needs the PIN. */

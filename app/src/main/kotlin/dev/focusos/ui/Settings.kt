@@ -54,7 +54,7 @@ fun BatteryScreen(vm: FocusViewModel, back: () -> Unit) {
     Page("Battery and performance", back) {
         Line("Battery optimisation", value = if (d.battery) "Off for FOCUS OS" else "On")
         Note("While optimisation is on, the phone may stop the timer service. The session record is saved and catches up when the app reopens.")
-        SecondaryButton("Open battery settings") { openSettings(ctx, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
+        SecondaryButton("Open battery settings") { vm.protect("Change battery settings.") { openSettings(ctx, Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) } }
         Note("Samsung: Settings, Battery, Background usage limits, Never sleeping apps, then add FOCUS OS.")
         Note("The background service updates every 15 seconds. It uses no network, camera, microphone or location.")
     }

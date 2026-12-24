@@ -51,7 +51,7 @@ class SmokeTest {
 
     @Test fun a_onboardingAndScreens() {
         title("Welcome to FOCUS OS")
-        type("name", "Vedu")
+        type("name", "Student")
         shot("01_onboarding_welcome")
         listOf("Your daily targets", "Sessions and schedule", "AI during study", "Your apps", "Staying in touch",
             "YouTube for study", "Limits and restrictions", "Parent protection").forEachIndexed { i, t ->
@@ -62,7 +62,7 @@ class SmokeTest {
         tap("next"); title("Permissions checklist"); shot("04_permissions")
         tap("next")   // finish with every permission still pending
 
-        title("Vedu")
+        title("Student")
         waitFor(hasText("Restrictions are not enforced"))
         shot("10_home")
         for ((tag, name) in listOf("nav_study" to "Study", "nav_apps" to "Apps", "nav_rules" to "Rules", "nav_stats" to "Statistics", "nav_settings" to "Settings")) {
@@ -97,19 +97,24 @@ class SmokeTest {
         tap("nav_home"); tap("quick_start", scroll = true)
         tap("nav_study"); waitFor(hasTestTag("session_timer")); shot("30_session")
         tap("nav_home"); shot("31_home_study")
+        tap("nav_study"); tap("end_session", scroll = true)   // 60 s cooldown starts; the session is still running
+        waitFor(hasText("Ending in", substring = true))
+        click(hasText("Keep studying"), scroll = true)
+        waitFor(hasTestTag("end_session"))
     }
 
     @Test fun b_persistsAcrossRestartAndLightTheme() {
-        title("Vedu")   // onboarding did not reappear and the name was kept
+        title("Student")   // onboarding did not reappear and the name was kept
         tap("nav_study"); waitFor(hasTestTag("session_timer"))   // the running session was restored
         tap("nav_rules"); row("row_ai"); waitFor(hasText("50 min"))
+        tap("nav_stats"); click(hasTestTag("stats_History")); waitFor(hasText("Active", substring = true)); shot("39_history")
         tap("nav_settings"); row("set_settings/appearance"); tap("theme_Light", scroll = true); shot("40_light_appearance")
         for (tag in listOf("nav_home", "nav_apps", "nav_rules", "nav_stats")) { tap(tag); shot("41_light_$tag") }
         tap("nav_settings")
     }
 
     @Test fun c_smallScreen() {
-        title("Vedu")
+        title("Student")
         for (tag in listOf("nav_home", "nav_study", "nav_apps", "nav_rules", "nav_stats", "nav_settings")) { tap(tag); shot("50_small_$tag") }
     }
 }

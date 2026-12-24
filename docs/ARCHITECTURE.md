@@ -97,3 +97,29 @@ Also passing (logic): usage aggregation edge cases, 4 AM reset days, warning thr
 4. Loosening cooldown defaults to 0 (instant) because you asked to edit freely; raise it in Settings if you want friction.
 5. Seed package names are from memory; verify in the Apps tab.
 6. Database v1 → v2 resets classifications once.
+
+---
+
+## V2 (supersedes sections 2, 3 and 6 above where they differ)
+
+**Pattern:** MVVM. One `FocusViewModel` talks to the interfaces in `app/.../data/Repositories.kt`; screens never touch Room or Android services for state they can get from it. Manual dependency wiring in `FocusApp`.
+
+**Modules:** `core`, `policy-engine`, `session-engine`, `usage-monitor`, `guard-rules` (unchanged role) and `config` (preferences, loosening rules, PIN rate limiting, accountability, AI hours, link checks). All but `app` are plain Kotlin and JVM-tested.
+
+**Storage:** Room v3 (policies, sessions, session statistics, temporary time, logs), DataStore (preferences), a private SharedPreferences file for PIN hashes. No backup, no network permission. The v2→v3 migration has not been run against a real v2 database.
+
+**Where later milestones plug in**
+| Milestone | Seam |
+|---|---|
+| Restriction engine | `RestrictionPolicyRepository`, `PolicyContext`, `FocusAccessibilityService` |
+| Study AI Gateway, FOCUS Think, local models | `AIConfigurationRepository.gatewayAvailable`, `ai/gateway` screen, `gatewaySubjects` |
+| Study video player | `YouTubeConfigurationRepository.playerAvailable`, `youtube/environment` screen |
+| Observer, camera, documents, Fire TV | New modules; nothing is collected for them today |
+
+**Design system:** `ui/Theme.kt` (black and white, colour only for status, IBM Plex Sans, see `docs/licenses`), `ui/Components.kt`. The day ruler marks the self-study minimum; AI-assisted time is hatched.
+
+**Choices to confirm**
+1. A Maximum session can still be left without the PIN after the emergency wait (default 15 minutes), so nobody is locked out.
+2. Self-study = session time − breaks − AI apps − communication apps. It is an estimate.
+3. The AI daily allowance counts all use today, and is applied in Study Mode only.
+4. Maximum blocks development, entertainment, social, games and download apps unless an app is explicitly allowed.

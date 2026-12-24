@@ -12,6 +12,9 @@ import dev.focusos.data.toSnapshot
 import dev.focusos.service.EnforcementService
 import dev.focusos.session.*
 import java.util.UUID
+import dev.focusos.usage.UsageAggregator
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 fun Cfg.toSessionConfig() = SessionConfig(
     standardCancelCooldownMs = standardCancelWaitSec * 1000L,
@@ -20,6 +23,8 @@ fun Cfg.toSessionConfig() = SessionConfig(
 
 /** Persists every state change; the in-memory value is never the source of truth. */
 class SessionController(private val app: FocusApp) : StudySessionRepository {
+    /** The service and the UI both tick. Every read-modify-write is serialised so an ended session stays ended. */
+    private val mutex = Mutex()
     private val dao get() = app.database.dao()
     private val cfg get() = app.settings.cfg.value
 
@@ -29,16 +34,16 @@ class SessionController(private val app: FocusApp) : StudySessionRepository {
     private suspend fun statsFor(id: String) = dao.stats(id) ?: SessionStatsEntity(id)
     private val breakLimitMs get() = cfg.breakMin * 60_000L
 
-    override suspend fun startBreak() {
-        val s = tick() ?: return
+    override suspend fun startBreak() = mutex.withLock {
+        val s = tickLocked() ?: return@withLock
         val st = statsFor(s.id)
         if (s.status == SessionStatus.ACTIVE && st.breakStartedAtConsumedMs == null) dao.upsertStats(st.copy(breakStartedAtConsumedMs = s.consumedMs))
     }
 
-    override suspend fun endBreak() {
-        val s = tick() ?: return
+    override suspend fun endBreak() = mutex.withLock {
+        val s = tickLocked() ?: return@withLock
         val st = statsFor(s.id)
-        val open = st.breakStartedAtConsumedMs ?: return
+        val open = st.breakStartedAtConsumedMs ?: return@withLock
         dao.upsertStats(st.copy(breakMs = Accountability.breakMs(st.breakMs, open, s.consumedMs, breakLimitMs), breakStartedAtConsumedMs = null))
     }
 
@@ -51,10 +56,12 @@ class SessionController(private val app: FocusApp) : StudySessionRepository {
         if (open != null && (s.consumedMs - open >= breakLimitMs || s.status != SessionStatus.ACTIVE)) {
             st = st.copy(breakMs = Accountability.breakMs(st.breakMs, open, s.consumedMs, breakLimitMs), breakStartedAtConsumedMs = null)
         }
-        val u = app.enforcer.usageNow(force = true)
-        st = if (!u.hasAccess) st.copy(measured = false) else {
+        st = if (!Platform.hasUsageAccess(app)) st.copy(measured = false) else {
+            // Only the session's own window: opening the app hours later must not count later AI use.
+            val end = minOf(System.currentTimeMillis(), s.endedWallMs ?: Long.MAX_VALUE, s.startWallMs + s.durationMs)
+            val used = UsageAggregator.aggregate(UsageReader.events(app, s.startWallMs, end), s.startWallMs, end)
             val byPkg = app.enforcer.categories()
-            fun sum(vararg c: AppCategory) = u.session.filterKeys { byPkg[it] in c }.values.sum()
+            fun sum(vararg c: AppCategory) = used.filterKeys { byPkg[it] in c }.values.sum()
             st.copy(
                 aiMs = maxOf(st.aiMs, sum(AppCategory.AI_EDUCATIONAL, AppCategory.AI_RESTRICTED)),
                 commMs = maxOf(st.commMs, sum(AppCategory.COMMUNICATION)),
@@ -66,7 +73,9 @@ class SessionController(private val app: FocusApp) : StudySessionRepository {
     suspend fun current(): SessionSnapshot? = dao.latestSession()?.toSnapshot()
 
     /** Returns an error message, or null on success. */
-    override suspend fun start(mode: Mode, minutes: Int): String? {
+    override suspend fun start(mode: Mode, minutes: Int): String? = mutex.withLock { startLocked(mode, minutes) }
+
+    private suspend fun startLocked(mode: Mode, minutes: Int): String? {
         val clock = Platform.clock(app)
         val cur = current()
         if (cur != null && cur.status == SessionStatus.ACTIVE && SessionEngine.remainingMs(cur, clock) > 0) return "A session is already running."
@@ -81,7 +90,9 @@ class SessionController(private val app: FocusApp) : StudySessionRepository {
     }
 
     /** Checkpoint + completion. Called every 15 s by the service and on every app start (crash / reboot recovery). */
-    override suspend fun tick(): SessionSnapshot? {
+    override suspend fun tick(): SessionSnapshot? = mutex.withLock { tickLocked() }
+
+    private suspend fun tickLocked(): SessionSnapshot? {
         val cur = current() ?: return null
         if (cur.status != SessionStatus.ACTIVE) return cur
         val t = SessionEngine.tick(cur, Platform.clock(app))
@@ -94,14 +105,20 @@ class SessionController(private val app: FocusApp) : StudySessionRepository {
         return t
     }
 
-    override suspend fun requestCancel() { current()?.let { dao.upsertSession(SessionEngine.requestCancel(it, Platform.clock(app)).toEntity()) } }
-    override suspend fun withdrawCancel() { current()?.let { dao.upsertSession(SessionEngine.withdrawCancel(it).toEntity()) } }
+    override suspend fun requestCancel() = mutex.withLock {
+        current()?.let { dao.upsertSession(SessionEngine.requestCancel(it, Platform.clock(app)).toEntity()) }
+        Unit
+    }
+    override suspend fun withdrawCancel() = mutex.withLock {
+        current()?.let { dao.upsertSession(SessionEngine.withdrawCancel(it).toEntity()) }
+        Unit
+    }
 
     /** [recoveryAuthorized] must only be true after the rate-limited PIN check succeeded. */
-    override suspend fun cancel(recoveryAuthorized: Boolean): CancelResult {
-        val cur = tick() ?: return CancelResult.Denied(DenyReason.NOT_ACTIVE)
+    override suspend fun cancel(recoveryAuthorized: Boolean): CancelResult = mutex.withLock {
+        val cur = tickLocked() ?: return@withLock CancelResult.Denied(DenyReason.NOT_ACTIVE)
         val r = SessionEngine.cancel(cur, Platform.clock(app), recoveryAuthorized, cfg.toSessionConfig())
         if (r is CancelResult.Cancelled) { dao.upsertSession(r.snapshot.toEntity()); record(r.snapshot) }
-        return r
+        r
     }
 }

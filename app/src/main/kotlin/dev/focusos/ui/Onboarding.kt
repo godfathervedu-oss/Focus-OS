@@ -65,7 +65,10 @@ private fun AppChoice(vm: FocusViewModel, a: AppPolicy) {
         PolicyEngine.effectiveStudyPermission(a) == StudyPermission.BLOCK -> 2
         else -> 1
     }
-    Line(a.label, leading = { AppIcon(a.packageName, 32.dp) })
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AppIcon(a.packageName, 32.dp)
+        Text(a.label, style = MaterialTheme.typography.bodyLarge)
+    }
     Choice(listOf(0, 1, 2), selected, { listOf("Essential", "Allowed", "Blocked")[it] }, tag = "ob_${a.packageName}") { c ->
         val base = a.copy(classified = true, essential = c == 0, unrestrictedInStudy = false)
         vm.saveApp(a, when (c) {
@@ -74,6 +77,7 @@ private fun AppChoice(vm: FocusViewModel, a: AppPolicy) {
             else -> base.copy(studyPermission = StudyPermission.BLOCK)
         }, quiet = true)
     }
+    Rule()
 }
 
 @Composable

@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -48,7 +49,7 @@ fun fmtClock(ms: Long): String {
 
 fun fmtDur(ms: Long): String {
     val m = ms / 60_000
-    return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+    return when { m < 60 -> "$m min"; m % 60 == 0L -> "${m / 60} h"; else -> "${m / 60} h ${m % 60} min" }
 }
 
 fun fmtMin(min: Int) = fmtDur(min * 60_000L)
@@ -151,8 +152,10 @@ fun Stepper(title: String, value: Int, range: IntRange, step: Int, sub: String? 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, enabled: Boolean = true, tag: String = "choice", onSelect: (T) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+fun <T> Choice(options: List<T>, selected: T, label: (T) -> String, enabled: Boolean = true, tag: String = "choice", singleRow: Boolean = false, onSelect: (T) -> Unit) {
+    val scroll = if (singleRow) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp).then(scroll),
+        maxItemsInEachRow = Int.MAX_VALUE) {
         options.forEach { o ->
             val on = o == selected
             val cs = MaterialTheme.colorScheme

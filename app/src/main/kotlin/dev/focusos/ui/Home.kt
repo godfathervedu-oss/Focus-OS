@@ -97,7 +97,7 @@ fun HomeScreen(vm: FocusViewModel, tab: (String) -> Unit, open: (String) -> Unit
 
         Heading("Self-study today: ${fmtDur(today.totals.selfMs)}")
         DayRuler(today.totals.selfMs, today.totals.aiMs, p.selfMinMin, p.selfStretchMin)
-        if (!today.totals.measured) Note("Some sessions ran without Usage access, so AI time could not be subtracted.", tones.warn)
+        if (!today.totals.measured && today.totals.studyMs >= 60_000) Note("Some sessions ran without Usage access, so AI time could not be subtracted.", tones.warn)
 
         Heading("Total study today")
         Text("${fmtDur(today.totals.studyMs)} of ${fmtMin(p.dailyTargetMin)}", style = MaterialTheme.typography.titleLarge)
