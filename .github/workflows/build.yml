@@ -1,7 +1,11 @@
 name: Build FOCUS OS debug APK
 on:
   push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,10 +16,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.10.2 }
       - name: Run logic tests
-        run: gradle :policy-engine:runTests :session-engine:runTests
+        run: mkdir -p ci-out && gradle :policy-engine:runTests :session-engine:runTests :usage-monitor:runTests :guard-rules:runTests --continue 2>&1 | tee ci-out/tests.log; exit ${PIPESTATUS[0]}
+        shell: bash
       - name: Build debug APK
-        run: gradle :app:assembleDebug
+        run: gradle :app:assembleDebug --continue 2>&1 | tee ci-out/build.log; exit ${PIPESTATUS[0]}
+        shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: focusos-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Copy outputs to the ci-output branch
+        if: always() && github.event_name != 'pull_request'
+        env: { TOKEN: "${{ github.token }}" }
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk ci-out/ 2>/dev/null || true
+          cd ci-out && git init -q -b ci-output && git add -A && git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "CI outputs for $GITHUB_SHA"
+          git push -qf "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" ci-output
