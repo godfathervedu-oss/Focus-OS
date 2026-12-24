@@ -2,14 +2,16 @@ package dev.focusos.core
 
 enum class AppCategory(val display: String) {
     ESSENTIAL("Essential"),
-    STUDY("Study"),
     COMMUNICATION("Communication"),
-    AI_EDUCATIONAL("AI — Educational"),
-    AI_RESTRICTED("AI — Restricted"),
+    STUDY("Education"),
+    AI_EDUCATIONAL("AI assistants"),
+    AI_RESTRICTED("AI assistants (restricted)"),
+    BROWSER("Browser"),
     ENTERTAINMENT("Entertainment"),
-    GAMING("Gaming"),
-    DEVELOPMENT("Development"),
-    DOWNLOADS_MODDING("Downloads & Modding"),
+    SOCIAL("Social media"),
+    GAMING("Games"),
+    DEVELOPMENT("Development tools"),
+    DOWNLOADS_MODDING("Downloads and modding"),
     OTHER("Other"),
 }
 
@@ -46,6 +48,10 @@ data class AppPolicy(
     /** Per-session allowance, used when studyPermission == ALLOWANCE (or COMMUNICATION default). */
     val studyAllowanceMs: Long = 0,
     val guard: GuardType = GuardType.NONE,
+    /** Maximum Mode override. DEFAULT = Study permission, except distracting categories are blocked. */
+    val maximumPermission: StudyPermission = StudyPermission.DEFAULT,
+    /** Optional user-defined grouping. Behaviour still follows [category]. */
+    val customCategory: String = "",
 )
 
 /** Packages that must never be blocked (system UI, launcher, dialer, emergency, keyboard, FocusOS itself). */

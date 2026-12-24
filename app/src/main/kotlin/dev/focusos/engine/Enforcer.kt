@@ -1,10 +1,14 @@
 package dev.focusos.engine
 
 import dev.focusos.FocusApp
+import dev.focusos.config.AiGate
+import dev.focusos.config.AiRules
+import dev.focusos.core.AppCategory
 import dev.focusos.core.AppPolicy
 import dev.focusos.core.CriticalPackages
 import dev.focusos.core.Mode
 import dev.focusos.data.BlockedAttemptEntity
+import dev.focusos.data.TempAllowanceEntity
 import dev.focusos.data.toModel
 import dev.focusos.policy.*
 import dev.focusos.session.SessionEngine
@@ -35,11 +39,15 @@ class Enforcer(private val app: FocusApp) {
     private val launchable = ConcurrentHashMap<String, Boolean>()
     private val notLaunchableAt = ConcurrentHashMap<String, Long>()
     private val lastBlockAt = ConcurrentHashMap<String, Long>()
+    @Volatile private var extra: List<TempAllowanceEntity> = emptyList()
 
     init {
         app.appScope.launch { app.repository.observeApps().collect { policies = it.associateBy { p -> p.packageName }; loaded = true } }
         app.appScope.launch { app.database.dao().observeLatestSession().collect { session = it?.toSnapshot() } }
+        app.appScope.launch { app.repository.observeExtraTime().collect { extra = it } }
     }
+
+    fun categories(): Map<String, AppCategory> = policies.mapValues { it.value.category }
 
     fun currentMode(): Mode = SessionEngine.effectiveMode(session, Platform.clock(app))
     fun isHome(pkg: String) = pkg == home
@@ -84,9 +92,17 @@ class Enforcer(private val app: FocusApp) {
         val u = usageNow()
         val delta = if (foregroundNow) (clock.wallMs - u.atMs).coerceAtLeast(0) else 0L
         fun bump(m: Map<String, Long>) = if (delta > 0) m + (pkg to ((m[pkg] ?: 0L) + delta)) else m
+        val today = bump(u.today)
+        val dayStart = DayWindow.dayStartMs(clock.wallMs, cfg.resetHour * 60, ZoneId.systemDefault())
+        val now = java.time.LocalTime.now()
+        val aiUsed = today.filterKeys { policies[it]?.category == AppCategory.AI_EDUCATIONAL }.values.sum()
+        val ai = AiRules.status(cfg, now.hour * 60 + now.minute, aiUsed)
         val ctx = PolicyContext(
             mode = mode, criticalPackages = critical, lockSettingsInMaximum = cfg.lockSettingsInMax,
-            todayUsageMs = bump(u.today), sessionUsageMs = bump(u.session), nowMs = clock.wallMs,
+            todayUsageMs = today, sessionUsageMs = bump(u.session), nowMs = clock.wallMs,
+            aiClosed = when (ai.gate) { AiGate.OUTSIDE_HOURS -> Reason.AI_OUTSIDE_HOURS; AiGate.ALLOWANCE_USED -> Reason.AI_ALLOWANCE_USED; AiGate.OPEN -> null },
+            aiRemainingMs = ai.remainingMs,
+            extraTodayMs = extra.filter { it.dayStartMs == dayStart }.associate { it.packageName to it.extraMs },
         )
         val d = PolicyEngine.decide(pkg, policies[pkg], ctx)
         val scope = if (mode.isStudy && s != null) s.id else DayWindow.dayStartMs(clock.wallMs, cfg.resetHour * 60, ZoneId.systemDefault()).toString()
@@ -103,6 +119,8 @@ class Enforcer(private val app: FocusApp) {
     fun messageFor(v: Verdicts): Pair<String, String> = when (v.decision.reason) {
         Reason.NORMAL_LIMIT_REACHED -> "Daily limit reached" to "${v.label}: 0 min remaining today. It resets at %02d:00.".format(app.settings.cfg.value.resetHour)
         Reason.STUDY_ALLOWANCE_EXHAUSTED -> "Study allowance used up" to "${v.label}: 0 min left for this session."
+        Reason.AI_OUTSIDE_HOURS -> "Outside AI hours" to "${v.label} is closed right now. See AI control for the permitted hours."
+        Reason.AI_ALLOWANCE_USED -> "AI allowance used up" to "Today's AI time is finished. Keep going on your own."
         Reason.STUDY_UNKNOWN_APP -> "New app needs approval" to "${v.label} hasn't been reviewed. Open FOCUS OS → Apps to approve it."
         Reason.MAXIMUM_SETTINGS_LOCKED -> "Settings locked" to "Maximum Study Mode is active. Emergency calls still work."
         Reason.TEMPORARY_BLOCK -> "Temporarily blocked" to "${v.label} is blocked for a short while."

@@ -51,6 +51,7 @@ class EnforcementService : Service() {
     override fun onCreate() { super.onCreate(); Notifier.ensureChannels(this) }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        running = true
         val app = application as FocusApp
         val n = Notifier.foreground(this, "FOCUS OS is active (Normal Mode)", null)
         if (Build.VERSION.SDK_INT >= 34) ServiceCompat.startForeground(this, Notifier.FG_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -73,6 +74,7 @@ class EnforcementService : Service() {
                         val snap = app.sessionController.tick()
                         val locked = !SessionEngine.canEditPolicies(snap, Platform.clock(app))
                         app.repository.applyDuePending(locked)
+                        runCatching { StudyReminder.check(app) }
                         val active = snap != null && snap.status == SessionStatus.ACTIVE
                         val note = if (active) {
                             val rem = SessionEngine.remainingMs(snap!!, Platform.clock(app))
@@ -88,12 +90,16 @@ class EnforcementService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         loop?.cancel()
         if (receiverRegistered) runCatching { unregisterReceiver(packageReceiver) }
         super.onDestroy()
     }
 
     companion object {
+        @Volatile var running = false
+            private set
+
         fun start(ctx: Context) {
             runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, EnforcementService::class.java)) }
         }

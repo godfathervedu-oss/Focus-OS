@@ -16,15 +16,37 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.10.2 }
       - name: Run logic tests
-        run: mkdir -p ci-out && gradle :policy-engine:runTests :session-engine:runTests :usage-monitor:runTests :guard-rules:runTests --continue 2>&1 | tee ci-out/tests.log; exit ${PIPESTATUS[0]}
+        run: mkdir -p ci-out && gradle :policy-engine:runTests :session-engine:runTests :usage-monitor:runTests :guard-rules:runTests :config:runTests --continue 2>&1 | tee ci-out/tests.log; exit ${PIPESTATUS[0]}
         shell: bash
+      - name: Restore signing key
+        env: { KEY: "${{ secrets.DEBUG_KEYSTORE_B64 }}" }
+        run: |
+          if [ -n "$KEY" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/debug.keystore"; echo "DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"; fi
       - name: Build debug APK
-        run: gradle :app:assembleDebug --continue 2>&1 | tee ci-out/build.log; exit ${PIPESTATUS[0]}
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest --continue 2>&1 | tee ci-out/build.log; exit ${PIPESTATUS[0]}
         shell: bash
       - uses: actions/upload-artifact@v4
         with:
           name: focusos-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          script: bash ci/emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: focusos-screenshots
+          path: ci-out
       - name: Copy outputs to the ci-output branch
         if: always() && github.event_name != 'pull_request'
         env: { TOKEN: "${{ github.token }}" }

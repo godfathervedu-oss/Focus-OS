@@ -130,6 +130,26 @@ fun main() {
         eq(PolicyEngine.decide(c.packageName, c, ctx(Mode.STUDY_STANDARD)).verdict, Verdict.BLOCK)
         eq(PolicyEngine.decide(c.packageName, c.copy(studyAllowanceMs = 3 * M), ctx(Mode.STUDY_STANDARD)).verdict, Verdict.ALLOW_TIMED)
     }
+    test("Maximum blocks distracting categories even when Study allows them; explicit override wins") {
+        val dev = pol("x.godot", "Godot Editor").copy(studyPermission = StudyPermission.ALLOW)
+        eq(PolicyEngine.decide(dev.packageName, dev, ctx(Mode.STUDY_STANDARD)).verdict, Verdict.ALLOW)
+        eq(PolicyEngine.decide(dev.packageName, dev, ctx(Mode.STUDY_MAXIMUM)).verdict, Verdict.BLOCK)
+        val allowed = dev.copy(maximumPermission = StudyPermission.ALLOW)
+        eq(PolicyEngine.decide(dev.packageName, allowed, ctx(Mode.STUDY_MAXIMUM)).verdict, Verdict.ALLOW)
+        eq(LimitEditEngine.isLoosening(dev, allowed), true)
+    }
+    test("AI apps follow shared hours and allowance in Study only") {
+        val ai = pol("com.openai.chatgpt")
+        val closed = ctx(Mode.STUDY_STANDARD).copy(aiClosed = Reason.AI_OUTSIDE_HOURS)
+        eq(PolicyEngine.decide(ai.packageName, ai, closed).reason, Reason.AI_OUTSIDE_HOURS)
+        eq(PolicyEngine.decide(ai.packageName, ai, ctx(Mode.STUDY_MAXIMUM).copy(aiRemainingMs = 5 * M)).remainingMs, 5 * M)
+        eq(PolicyEngine.decide(ai.packageName, ai, closed.copy(mode = Mode.NORMAL)).verdict, Verdict.ALLOW)
+    }
+    test("temporary extra time extends a Normal limit") {
+        val ig = pol("com.instagram.android")
+        val c = ctx(Mode.NORMAL, today = mapOf(ig.packageName to 20 * M)).copy(extraTodayMs = mapOf(ig.packageName to 5 * M))
+        eq(PolicyEngine.decide(ig.packageName, ig, c).remainingMs, 5 * M)
+    }
     test("SeedCatalog: keyword + label matching, unknown returns null") {
         eq(SeedCatalog.suggest("x.y.z", "PW")?.category, AppCategory.STUDY)
         eq(SeedCatalog.suggest("x.y.z", "MathGro: Maths Solver")?.category, AppCategory.STUDY)

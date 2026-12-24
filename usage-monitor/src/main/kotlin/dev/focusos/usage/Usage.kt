@@ -72,6 +72,6 @@ object WarningPlanner {
     val THRESHOLDS = listOf(5 * 60_000L, 60_000L)
 
     /** Thresholds newly crossed and not yet announced. Announce the smallest, mark all as sent. */
-    fun due(remainingMs: Long, alreadySent: Set<Long>): Set<Long> =
-        THRESHOLDS.filter { remainingMs <= it && it !in alreadySent }.toSet()
+    fun due(remainingMs: Long, alreadySent: Set<Long>, thresholds: List<Long> = THRESHOLDS): Set<Long> =
+        thresholds.filter { remainingMs <= it && it !in alreadySent }.toSet()
 }

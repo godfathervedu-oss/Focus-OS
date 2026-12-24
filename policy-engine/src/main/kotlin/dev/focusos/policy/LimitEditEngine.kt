@@ -49,7 +49,18 @@ object LimitEditEngine {
     fun isLoosening(old: AppPolicy, new: AppPolicy): Boolean =
         normalLimitMs(new) > normalLimitMs(old) ||
             studyRank(new) > studyRank(old) ||
-            (studyRank(new) == 1 && studyRank(old) == 1 && studyAllowance(new) > studyAllowance(old))
+            (studyRank(new) == 1 && studyRank(old) == 1 && studyAllowance(new) > studyAllowance(old)) ||
+            maximumRank(new) > maximumRank(old)
+
+    private fun maximumRank(p: AppPolicy): Int = when {
+        !p.classified -> 0
+        p.unrestrictedInStudy || p.essential -> 3
+        else -> when (PolicyEngine.effectiveMaximumPermission(p)) {
+            StudyPermission.ALLOW -> 2
+            StudyPermission.ALLOWANCE -> 1
+            else -> 0
+        }
+    }
 
     fun describe(old: AppPolicy, new: AppPolicy): String {
         val parts = mutableListOf<String>()
@@ -62,6 +73,8 @@ object LimitEditEngine {
         else if (new.normalLimitEnabled && old.normalDailyLimitMs != new.normalDailyLimitMs) parts += "Daily limit: ${min(old.normalDailyLimitMs)} → ${min(new.normalDailyLimitMs)}"
         if (old.studyPermission != new.studyPermission) parts += "Study access: ${old.studyPermission.name.lowercase()} → ${new.studyPermission.name.lowercase()}"
         if (old.studyAllowanceMs != new.studyAllowanceMs) parts += "Study allowance: ${min(old.studyAllowanceMs)} → ${min(new.studyAllowanceMs)}"
+        if (old.maximumPermission != new.maximumPermission) parts += "Maximum access: ${old.maximumPermission.name.lowercase()} → ${new.maximumPermission.name.lowercase()}"
+        if (old.customCategory != new.customCategory) parts += "Custom category: ${old.customCategory.ifEmpty { "none" }} → ${new.customCategory.ifEmpty { "none" }}"
         if (old.guard != new.guard) parts += "Guard: ${old.guard} → ${new.guard}"
         if (old.essentialIgnoresNormalLimit != new.essentialIgnoresNormalLimit) parts += "Essential ignores daily limit: ${old.essentialIgnoresNormalLimit} → ${new.essentialIgnoresNormalLimit}"
         return parts.joinToString("; ").ifEmpty { "No visible change" }

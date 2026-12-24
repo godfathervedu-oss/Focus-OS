@@ -5,7 +5,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.os.Build
+import dev.focusos.config.AiCatalog
+import dev.focusos.core.AppCategory
 import dev.focusos.core.AppPolicy
+import dev.focusos.core.StudyPermission
 import dev.focusos.core.SeedCatalog
 import dev.focusos.policy.*
 import kotlinx.coroutines.Dispatchers
@@ -15,19 +18,34 @@ import kotlinx.coroutines.withContext
 
 data class DiscoveredApp(val packageName: String, val label: String)
 
-class AppRepository(private val context: Context, private val dao: FocusDao) {
+class AppRepository(private val context: Context, private val dao: FocusDao, private val approvedAi: () -> Set<String>) :
+    ApplicationPolicyRepository, RestrictionPolicyRepository, YouTubeConfigurationRepository {
 
-    fun observeApps(): Flow<List<AppPolicy>> = dao.observePolicies().map { l -> l.map { it.toModel() } }
+    override fun observePending() = dao.observePending()
+    override fun observeLog() = dao.observeLog()
+    override fun observeExtraTime() = dao.observeTemp()
+    override fun observeInstalls() = dao.observeInstalls()
+    override fun observeChannels() = dao.observeChannels()
+    override suspend fun upsert(channel: ChannelEntity) = dao.upsertChannel(channel)
+    override suspend fun delete(key: String) = dao.deleteChannel(key)
+
+    override suspend fun grantExtraTime(packageName: String, label: String, dayStartMs: Long, extraMs: Long) {
+        val had = dao.temp(dayStartMs, packageName)?.extraMs ?: 0L
+        dao.upsertTemp(TempAllowanceEntity(dayStartMs, packageName, had + extraMs))
+        dao.insertLog(ChangeLogEntity(timeMs = System.currentTimeMillis(), packageName = packageName, summary = "$label: ${extraMs / 60_000} extra minutes for today", outcome = Outcome.APPLIED.name))
+    }
+
+    override fun observeApps(): Flow<List<AppPolicy>> = dao.observePolicies().map { l -> l.map { it.toModel() } }
 
     /**
      * Discovers launchable apps. New apps get the seed suggestion or are stored UNCLASSIFIED (pending → blocked in Study).
      * After the first run, newly seen apps are written to the install history. User choices are never overwritten.
      */
-    suspend fun syncInstalledApps() = withContext(Dispatchers.IO) {
+    override suspend fun syncInstalledApps() = withContext(Dispatchers.IO) {
         val installed = discover()
         val known = dao.knownPackages().toSet()
         val fresh = installed.filter { it.packageName !in known }
-        dao.insertPoliciesIfAbsent(fresh.map { (SeedCatalog.suggest(it.packageName, it.label) ?: AppPolicy(it.packageName, it.label)).toEntity() })
+        dao.insertPoliciesIfAbsent(fresh.map { withAiChoice(SeedCatalog.suggest(it.packageName, it.label) ?: AppPolicy(it.packageName, it.label)).toEntity() })
         if (known.isNotEmpty()) fresh.forEach { dao.insertInstall(InstallEventEntity(timeMs = System.currentTimeMillis(), packageName = it.packageName, label = it.label, kind = "INSTALLED")) }
         val gone = known - installed.map { it.packageName }.toSet()
         if (gone.isNotEmpty()) dao.deletePolicies(gone.toList())
@@ -42,7 +60,7 @@ class AppRepository(private val context: Context, private val dao: FocusDao) {
     }
 
     /** Applies the edit rules (lock, cooldown for loosening, change log). */
-    suspend fun applyEdit(old: AppPolicy, new: AppPolicy, cfg: Cfg, locked: Boolean): EditResult {
+    override suspend fun applyEdit(old: AppPolicy, new: AppPolicy, cfg: Cfg, locked: Boolean): EditResult {
         val now = System.currentTimeMillis()
         val r = LimitEditEngine.propose(old, new, now, LimitEditConfig(cfg.looseningCooldownMin * 60_000L), locked)
         when (r) {
@@ -69,16 +87,23 @@ class AppRepository(private val context: Context, private val dao: FocusDao) {
         }
     }
 
-    suspend fun cancelPending(pkg: String, label: String) {
+    override suspend fun cancelPending(pkg: String, label: String) {
         dao.deletePending(pkg)
         dao.insertLog(ChangeLogEntity(timeMs = System.currentTimeMillis(), packageName = pkg, summary = "$label: scheduled change cancelled", outcome = Outcome.CANCELLED.name))
     }
 
     /** Safe policy reset: drops every classification/limit and re-seeds the suggestions. */
-    suspend fun resetToDefaults() {
+    override suspend fun resetToDefaults() {
         dao.clearPolicies()
         syncInstalledApps()
         dao.insertLog(ChangeLogEntity(timeMs = System.currentTimeMillis(), packageName = "*", summary = "All app policies reset to defaults", outcome = Outcome.APPLIED.name))
+    }
+
+    /** A service the user un-approved stays blocked even if it is installed later. */
+    private fun withAiChoice(p: AppPolicy): AppPolicy {
+        val service = AiCatalog.SERVICES.firstOrNull { it.packageName == p.packageName } ?: return p
+        return if (service.id in approvedAi()) p
+        else p.copy(classified = true, category = AppCategory.AI_RESTRICTED, studyPermission = StudyPermission.BLOCK)
     }
 
     @Suppress("DEPRECATION")

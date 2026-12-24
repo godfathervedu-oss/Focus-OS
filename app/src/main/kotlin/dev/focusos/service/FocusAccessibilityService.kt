@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import dev.focusos.FocusApp
+import dev.focusos.config.AiCatalog
 import dev.focusos.core.GuardType
 import dev.focusos.engine.Notifier
 import dev.focusos.engine.Platform
@@ -48,6 +49,7 @@ class FocusAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         app = application as FocusApp
+        app.accessibilityConnected = true
         overlay = BlockOverlay(this)
         EnforcementService.start(this)
         handler.removeCallbacks(tick); handler.post(tick)
@@ -69,7 +71,9 @@ class FocusAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        handler.removeCallbacks(tick); overlay?.dismiss(); return super.onUnbind(intent)
+        handler.removeCallbacks(tick); overlay?.dismiss()
+        if (::app.isInitialized) app.accessibilityConnected = false
+        return super.onUnbind(intent)
     }
 
     private fun periodic() {
@@ -97,7 +101,7 @@ class FocusAccessibilityService : AccessibilityService() {
         if (!app.settings.cfg.value.warningsEnabled) return
         val rem = v.decision.remainingMs ?: return
         val sent = warned.getOrPut("$pkg|${v.scopeKey}") { HashSet() }
-        val due = WarningPlanner.due(rem, sent)
+        val due = WarningPlanner.due(rem, sent, listOf(app.settings.cfg.value.warnMin * 60_000L, 60_000L))
         if (due.isEmpty()) return
         sent += due
         val mins = (due.min() / 60_000).toInt()
@@ -124,7 +128,7 @@ class FocusAccessibilityService : AccessibilityService() {
                 if (!cfg.browserGuard) return
                 val root = rootInActiveWindow ?: return
                 val host = readBrowserHost(pkg, root) ?: return
-                val rules = DomainRules(BrowserRules.parseList(cfg.browserAllow), BrowserRules.parseList(cfg.browserBlock))
+                val rules = DomainRules(BrowserRules.parseList(cfg.browserAllow), BrowserRules.parseList((AiCatalog.blockedDomains(cfg) + cfg.browserBlock).joinToString("\n")))
                 if (!BrowserRules.isAllowed(host, rules)) guardAct(pkg, "$host isn't on your Study allow-list", false, root)
             }
             else -> {}

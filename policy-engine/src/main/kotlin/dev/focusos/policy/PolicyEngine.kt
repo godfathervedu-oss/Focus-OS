@@ -8,6 +8,7 @@ enum class Reason {
     CRITICAL_SYSTEM, MAXIMUM_SETTINGS_LOCKED,
     UNRESTRICTED_EXCEPTION, ESSENTIAL, TEMPORARY_BLOCK,
     STUDY_ALLOWED, STUDY_ALLOWANCE, STUDY_ALLOWANCE_EXHAUSTED, STUDY_BLOCKED, STUDY_UNKNOWN_APP,
+    AI_OUTSIDE_HOURS, AI_ALLOWANCE_USED,
     NORMAL_NO_LIMIT, NORMAL_LIMIT, NORMAL_LIMIT_REACHED, NORMAL_UNKNOWN_PENDING,
 }
 
@@ -34,6 +35,12 @@ data class PolicyContext(
     /** package -> blocked until (same clock as nowMs), e.g. cooldowns. */
     val temporaryBlocks: Map<String, Long> = emptyMap(),
     val nowMs: Long = 0,
+    /** Non-null when approved AI apps are closed right now (Study Mode only). */
+    val aiClosed: Reason? = null,
+    /** Today's remaining shared AI allowance; null = no shared allowance. */
+    val aiRemainingMs: Long? = null,
+    /** Temporary extra Normal Mode time granted for today. */
+    val extraTodayMs: Map<String, Long> = emptyMap(),
 )
 
 /**
@@ -76,7 +83,14 @@ object PolicyEngine {
     }
 
     private fun studyDecision(p: AppPolicy, ctx: PolicyContext): Decision {
-        val perm = effectiveStudyPermission(p)
+        val perm = if (ctx.mode == Mode.STUDY_MAXIMUM) effectiveMaximumPermission(p) else effectiveStudyPermission(p)
+        if (p.category == AppCategory.AI_EDUCATIONAL && perm != StudyPermission.BLOCK) {
+            ctx.aiClosed?.let { return Decision(Verdict.BLOCK, it, remainingMs = 0) }
+            val left = ctx.aiRemainingMs
+            if (perm == StudyPermission.ALLOW && left != null) {
+                return Decision(Verdict.ALLOW_TIMED, Reason.STUDY_ALLOWANCE, remainingMs = left, guard = p.guard)
+            }
+        }
         return when (perm) {
             StudyPermission.BLOCK -> Decision(Verdict.BLOCK, Reason.STUDY_BLOCKED)
             StudyPermission.ALLOW -> Decision(Verdict.ALLOW, Reason.STUDY_ALLOWED, guard = p.guard)
@@ -87,6 +101,18 @@ object PolicyEngine {
             }
             StudyPermission.DEFAULT -> error("unreachable")
         }
+    }
+
+    private val MAXIMUM_BLOCKED = setOf(
+        AppCategory.DEVELOPMENT, AppCategory.ENTERTAINMENT, AppCategory.SOCIAL,
+        AppCategory.GAMING, AppCategory.DOWNLOADS_MODDING,
+    )
+
+    /** Maximum Mode: explicit override, else distracting categories are blocked, else the Study permission. */
+    fun effectiveMaximumPermission(p: AppPolicy): StudyPermission = when {
+        p.maximumPermission != StudyPermission.DEFAULT -> p.maximumPermission
+        p.category in MAXIMUM_BLOCKED -> StudyPermission.BLOCK
+        else -> effectiveStudyPermission(p)
     }
 
     /** Explicit override if set, otherwise derived from the category. Never returns DEFAULT. */
@@ -102,7 +128,7 @@ object PolicyEngine {
 
     private fun normalDecision(p: AppPolicy, ctx: PolicyContext): Decision {
         if (!p.normalLimitEnabled) return Decision(Verdict.ALLOW, Reason.NORMAL_NO_LIMIT)
-        val left = p.normalDailyLimitMs - (ctx.todayUsageMs[p.packageName] ?: 0L)
+        val left = p.normalDailyLimitMs + (ctx.extraTodayMs[p.packageName] ?: 0L) - (ctx.todayUsageMs[p.packageName] ?: 0L)
         return if (left <= 0) Decision(Verdict.BLOCK, Reason.NORMAL_LIMIT_REACHED, remainingMs = 0)
         else Decision(Verdict.ALLOW_TIMED, Reason.NORMAL_LIMIT, remainingMs = left)
     }

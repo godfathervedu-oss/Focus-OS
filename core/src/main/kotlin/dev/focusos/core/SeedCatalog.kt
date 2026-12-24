@@ -32,6 +32,8 @@ object SeedCatalog {
 
     private val ESS = Seed(ESSENTIAL, essential = true)
     private val STUDY_OK = Seed(STUDY, study = ALLOW)
+    private val BROWSER_OK = Seed(BROWSER, study = ALLOW, guard = GuardType.BROWSER)
+    private val SOCIAL10 = Seed(SOCIAL, limitMin = 10, study = BLOCK)
     private val AI_OK = Seed(AI_EDUCATIONAL, study = ALLOW, guard = GuardType.AI)
     private val AI_NO = Seed(AI_RESTRICTED, limitMin = 30, study = BLOCK)
     private val ENT30 = Seed(ENTERTAINMENT, limitMin = 30, study = BLOCK)
@@ -61,18 +63,18 @@ object SeedCatalog {
         "com.openai.chatgpt" to AI_OK,
         "com.google.android.apps.bard" to AI_OK,
         "com.google.android.googlequicksearchbox" to AI_OK,
-        "com.android.chrome" to Seed(STUDY, study = ALLOW, guard = GuardType.BROWSER),
-        "com.sec.android.app.sbrowser" to Seed(STUDY, study = ALLOW, guard = GuardType.BROWSER),
+        "com.android.chrome" to BROWSER_OK,
+        "com.sec.android.app.sbrowser" to BROWSER_OK,
         "notion.id" to STUDY_OK,
         "com.samsung.android.app.notes" to STUDY_OK,
         // Restricted AI
         "com.anthropic.claude" to AI_NO, "com.moonshot.kimichat" to AI_NO,
         "ai.x.grok" to AI_NO, "com.deepseek.chat" to AI_NO,
         // Social / entertainment
-        "com.instagram.android" to Seed(ENTERTAINMENT, limitMin = 20, study = BLOCK),
-        "com.instagram.barcelona" to Seed(ENTERTAINMENT, limitMin = 10, study = BLOCK), // Threads
-        "com.reddit.frontpage" to Seed(ENTERTAINMENT, limitMin = 10, study = BLOCK),
-        "com.twitter.android" to Seed(ENTERTAINMENT, limitMin = 10, study = BLOCK),
+        "com.instagram.android" to Seed(SOCIAL, limitMin = 20, study = BLOCK),
+        "com.instagram.barcelona" to SOCIAL10, // Threads
+        "com.reddit.frontpage" to SOCIAL10,
+        "com.twitter.android" to SOCIAL10,
         "com.amazon.avod.thirdpartyclient" to ENT30, "in.startv.hotstar" to ENT30,
         "com.amazon.mp3" to ENT30, "com.patreon.android" to ENT30,
         // Gaming
@@ -86,7 +88,8 @@ object SeedCatalog {
 
     /** (lowercase label fragment, seed). Used when no exact package matches. */
     private val keywords: List<Pair<String, Seed>> = listOf(
-        "godot" to DEV30, "lovable" to DEV30, "meshy" to DEV30, "nodevideo" to DEV30,
+        "copilot" to AI_NO, "perplexity" to AI_NO, "meta ai" to AI_NO, "poe" to AI_NO,
+        "cursor" to DEV30, "replit" to DEV30, "godot" to DEV30, "lovable" to DEV30, "meshy" to DEV30, "nodevideo" to DEV30,
         "node video" to DEV30, "premiere" to DEV30,
         "nexus mods" to DL30, "steamdb" to DL30, "xapk" to DL30, "uptodown" to DL30,
         "itch.io" to GAME30,

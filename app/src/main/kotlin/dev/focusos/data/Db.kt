@@ -1,6 +1,8 @@
 package dev.focusos.data
 
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dev.focusos.core.*
 import dev.focusos.core.Mode
 import dev.focusos.session.SessionSnapshot
@@ -22,7 +24,23 @@ data class AppPolicyEntity(
     val studyPermission: String,
     val studyAllowanceMs: Long,
     val guard: String,
+    @ColumnInfo(defaultValue = "DEFAULT") val maximumPermission: String = "DEFAULT",
+    @ColumnInfo(defaultValue = "") val customCategory: String = "",
 )
+
+/** Accountability numbers kept beside the session, so the tested session engine stays unchanged. */
+@Entity(tableName = "session_stats")
+data class SessionStatsEntity(
+    @PrimaryKey val sessionId: String,
+    val breakMs: Long = 0,
+    val breakStartedAtConsumedMs: Long? = null,
+    val aiMs: Long = 0,
+    val commMs: Long = 0,
+    val measured: Boolean = true,
+)
+
+@Entity(tableName = "temp_allowance", primaryKeys = ["dayStartMs", "packageName"])
+data class TempAllowanceEntity(val dayStartMs: Long, val packageName: String, val extraMs: Long)
 
 @Entity(tableName = "session")
 data class SessionEntity(
@@ -66,13 +84,13 @@ data class BlockedAttemptEntity(
 
 fun AppPolicy.toEntity() = AppPolicyEntity(
     packageName, label, classified, category.name, essential, essentialIgnoresNormalLimit,
-    unrestrictedInStudy, normalLimitEnabled, normalDailyLimitMs, studyPermission.name, studyAllowanceMs, guard.name,
+    unrestrictedInStudy, normalLimitEnabled, normalDailyLimitMs, studyPermission.name, studyAllowanceMs, guard.name, maximumPermission.name, customCategory,
 )
 
 fun AppPolicyEntity.toModel() = AppPolicy(
     packageName, label, classified, enumValueOf<AppCategory>(category), essential, essentialIgnoresNormalLimit,
     unrestrictedInStudy, normalLimitEnabled, normalDailyLimitMs, enumValueOf<StudyPermission>(studyPermission),
-    studyAllowanceMs, enumValueOf<GuardType>(guard),
+    studyAllowanceMs, enumValueOf<GuardType>(guard), enumValueOf<StudyPermission>(maximumPermission), customCategory,
 )
 
 fun SessionSnapshot.toEntity() = SessionEntity(
@@ -95,6 +113,7 @@ object PolicyCodec {
         put("unrestrictedInStudy", p.unrestrictedInStudy); put("normalLimitEnabled", p.normalLimitEnabled)
         put("normalDailyLimitMs", p.normalDailyLimitMs); put("studyPermission", p.studyPermission.name)
         put("studyAllowanceMs", p.studyAllowanceMs); put("guard", p.guard.name)
+        put("maximumPermission", p.maximumPermission.name); put("customCategory", p.customCategory)
     }.toString()
 
     fun decode(s: String): AppPolicy = JSONObject(s).let {
@@ -108,6 +127,8 @@ object PolicyCodec {
             normalDailyLimitMs = it.getLong("normalDailyLimitMs"),
             studyPermission = enumValueOf<StudyPermission>(it.getString("studyPermission")),
             studyAllowanceMs = it.getLong("studyAllowanceMs"), guard = enumValueOf<GuardType>(it.getString("guard")),
+            maximumPermission = enumValueOf<StudyPermission>(it.optString("maximumPermission", "DEFAULT")),
+            customCategory = it.optString("customCategory", ""),
         )
     }
 }
@@ -126,8 +147,17 @@ interface FocusDao {
     // --- sessions ---
     @Query("SELECT * FROM session ORDER BY startWallMs DESC LIMIT 1") fun observeLatestSession(): Flow<SessionEntity?>
     @Query("SELECT * FROM session ORDER BY startWallMs DESC LIMIT 1") suspend fun latestSession(): SessionEntity?
-    @Query("SELECT * FROM session ORDER BY startWallMs DESC LIMIT 15") fun observeSessions(): Flow<List<SessionEntity>>
+    @Query("SELECT * FROM session ORDER BY startWallMs DESC LIMIT 500") fun observeSessions(): Flow<List<SessionEntity>>
     @Upsert suspend fun upsertSession(e: SessionEntity)
+
+    @Query("SELECT * FROM session_stats") fun observeStats(): Flow<List<SessionStatsEntity>>
+    @Query("SELECT * FROM session_stats WHERE sessionId = :id") suspend fun stats(id: String): SessionStatsEntity?
+    @Upsert suspend fun upsertStats(e: SessionStatsEntity)
+    @Query("DELETE FROM session WHERE status != 'ACTIVE'") suspend fun deleteEndedSessions()
+    @Query("DELETE FROM session_stats WHERE sessionId NOT IN (SELECT id FROM session)") suspend fun pruneStats()
+    @Query("SELECT * FROM temp_allowance") fun observeTemp(): Flow<List<TempAllowanceEntity>>
+    @Query("SELECT * FROM temp_allowance WHERE dayStartMs = :day AND packageName = :pkg") suspend fun temp(day: Long, pkg: String): TempAllowanceEntity?
+    @Upsert suspend fun upsertTemp(e: TempAllowanceEntity)
 
     // --- pending (cooldown) changes + change log ---
     @Query("SELECT * FROM pending_change ORDER BY applyAtMs") fun observePending(): Flow<List<PendingChangeEntity>>
@@ -149,7 +179,18 @@ interface FocusDao {
 
 @Database(
     entities = [AppPolicyEntity::class, SessionEntity::class, PendingChangeEntity::class, ChangeLogEntity::class,
-        InstallEventEntity::class, ChannelEntity::class, BlockedAttemptEntity::class],
-    version = 2, exportSchema = false,
+        InstallEventEntity::class, ChannelEntity::class, BlockedAttemptEntity::class,
+        SessionStatsEntity::class, TempAllowanceEntity::class],
+    version = 3, exportSchema = false,
 )
 abstract class FocusDatabase : RoomDatabase() { abstract fun dao(): FocusDao }
+
+/** v2 → v3 only adds columns and tables; nothing the user configured is lost. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE app_policy ADD COLUMN maximumPermission TEXT NOT NULL DEFAULT 'DEFAULT'")
+        db.execSQL("ALTER TABLE app_policy ADD COLUMN customCategory TEXT NOT NULL DEFAULT ''")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `session_stats` (`sessionId` TEXT NOT NULL, `breakMs` INTEGER NOT NULL, `breakStartedAtConsumedMs` INTEGER, `aiMs` INTEGER NOT NULL, `commMs` INTEGER NOT NULL, `measured` INTEGER NOT NULL, PRIMARY KEY(`sessionId`))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `temp_allowance` (`dayStartMs` INTEGER NOT NULL, `packageName` TEXT NOT NULL, `extraMs` INTEGER NOT NULL, PRIMARY KEY(`dayStartMs`, `packageName`))")
+    }
+}

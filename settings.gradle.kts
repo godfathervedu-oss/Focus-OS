@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "FocusOS"
-include(":app", ":core", ":policy-engine", ":session-engine", ":usage-monitor", ":guard-rules")
+include(":app", ":core", ":policy-engine", ":session-engine", ":usage-monitor", ":guard-rules", ":config")
