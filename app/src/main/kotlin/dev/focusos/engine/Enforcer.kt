@@ -10,6 +10,7 @@ import dev.focusos.core.Mode
 import dev.focusos.data.BlockedAttemptEntity
 import dev.focusos.data.TempAllowanceEntity
 import dev.focusos.data.toModel
+import dev.focusos.data.toSnapshot
 import dev.focusos.policy.*
 import dev.focusos.session.SessionEngine
 import dev.focusos.session.SessionSnapshot
